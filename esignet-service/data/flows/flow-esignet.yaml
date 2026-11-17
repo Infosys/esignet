@@ -497,6 +497,10 @@ nodes:
               label: "{{t(otp:otp_sent_msg)}}"
               category: FIELD
               required: true
+              validation:
+                - type: minLength
+                  value: 6
+                  message: "validation.otp.length"
             - <<: *submit_button
               id: action_submit_otp
               label: "{{t(button:verify)}}"

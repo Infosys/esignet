@@ -18,12 +18,15 @@ export default function ResendOtpComponent({
   const onInputChangeRef = useRef(context.onInputChange);
   onInputChangeRef.current = context.onInputChange;
 
-  const [remaining, setRemaining] = useState<number>(0);
+  const expiresIn = component?.timeLeft ?? 0;
+  // Start at the full countdown so the first render never looks like an elapsed timer.
+  const [remaining, setRemaining] = useState<number>(expiresIn);
   const [formattedTime, setFormattedTime] = useState<string>("00:00");
   const [timeLeft, setTimeLeft] = useState<boolean>(true);
   const [captchaToken, setCaptchaToken] = useState<string>("");
   const [captchaError, setCaptchaError] = useState<boolean>(false);
-  const expiresIn = component?.timeLeft ?? 0;
+  // True while a countdown is running, so the step is expired only when it actually elapses.
+  const countdownRunningRef = useRef<boolean>(false);
 
   const captchaId = `${component.id}_captcha`;
 
@@ -45,11 +48,20 @@ export default function ResendOtpComponent({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [expiresIn]);
+  }, [expiresIn, context.additionalData]);
 
   useEffect(() => {
     setTimeLeft(remaining > 0);
     setFormattedTime(formatTime(remaining));
+    if (remaining > 0) {
+      countdownRunningRef.current = true;
+      return;
+    }
+    if (countdownRunningRef.current) {
+      // The countdown just ran out: disable the step's submit until a new OTP step arrives.
+      countdownRunningRef.current = false;
+      context.expireStep?.();
+    }
   }, [remaining]);
 
   const formatTime = (seconds: number): string => {

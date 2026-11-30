@@ -29,6 +29,7 @@ import (
 	"github.com/mosip/esignet/internal/consentmgmt"
 	"github.com/mosip/esignet/internal/engine"
 	"github.com/mosip/esignet/internal/engine/executors"
+	"github.com/mosip/esignet/internal/engine/mockwallet"
 	"github.com/mosip/esignet/internal/engine/runtimestores"
 	"github.com/mosip/esignet/internal/httpmiddleware"
 	"github.com/mosip/esignet/internal/keymanager"
@@ -156,6 +157,16 @@ func main() {
 
 	resourceProvider := engine.NewResourceProvider(appCfg)
 
+	// Mock OpenID4VP wallet for local testing of the wallet login flow (QR code + polling).
+	// Serves the page a phone opens after scanning the QR code; off unless the mock authn
+	// provider is selected or MOSIP_ESIGNET_MOCK_WALLET_ENABLED=true.
+	mockWalletCfg := mockwallet.LoadConfig(appCfg)
+	if mockWalletCfg.Enabled {
+		mockwallet.NewHandler(runtimeStore, mockWalletCfg).RegisterRoutes(mux)
+		logger.Warn(context.Background(), "mock wallet (OpenID4VP) login enabled; for local testing only",
+			applog.String("publicUrl", mockWalletCfg.PublicURL))
+	}
+
 	_ = thunderidengine.New(mux,
 		thunderidengine.WithLogConfig(engineconfig.LogConfig{Level: logLevel, Format: "json"}),
 		thunderidengine.WithServerHome(appCfg.DataDir),
@@ -177,7 +188,7 @@ func main() {
 		thunderidengine.WithResourceProvider(resourceProvider),
 		thunderidengine.WithObservabilityProvider(observabilityProvider),
 		thunderidengine.WithIDPProvider(engine.NewIDPProvider(appCfg)),
-		thunderidengine.WithCustomExecutors(executors.Initialize(appCfg, authnProvider, clientSvc, resourceProvider)),
+		thunderidengine.WithCustomExecutors(executors.Initialize(appCfg, authnProvider, clientSvc, resourceProvider, runtimeStore)),
 		thunderidengine.WithRuntimeStoreProvider(runtimeStore),
 		thunderidengine.WithTransactioner(engine.NewNoOpTransactioner()),
 		thunderidengine.WithAttestationProvider(engine.NewAttestationProvider(appCfg)),

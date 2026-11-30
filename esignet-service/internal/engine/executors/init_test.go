@@ -12,15 +12,34 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/mosip/esignet/internal/config"
+	"github.com/mosip/esignet/internal/engine/mockwallet"
+	"github.com/mosip/esignet/internal/engine/runtimestores/inmemory"
 )
 
 func (ts *InitTestSuite) TestInitializeRegistersAllExecutors() {
 	t := ts.T()
 	clientSvc := newTestClientService(&stubClientQuerier{}, nil, 0, nil)
-	registered := Initialize(&config.AppConfig{}, &fakeAuthnProvider{}, clientSvc, passthroughResourceServerProvider())
+	registered := Initialize(&config.AppConfig{}, &fakeAuthnProvider{}, clientSvc, passthroughResourceServerProvider(),
+		inmemory.Initialize("test"))
 
-	if len(registered) != 4 {
-		t.Fatalf("len(registered) = %d, want 4", len(registered))
+	if len(registered) != 6 {
+		t.Fatalf("len(registered) = %d, want 6", len(registered))
+	}
+
+	userCode, ok := registered[mockwallet.UserCodeExecutorName]
+	if !ok {
+		t.Fatal("expected mock wallet user-code executor to be registered")
+	}
+	if userCode.GetName() != mockwallet.UserCodeExecutorName {
+		t.Errorf("GetName() = %q, want %q", userCode.GetName(), mockwallet.UserCodeExecutorName)
+	}
+
+	mockWallet, ok := registered[mockwallet.ExecutorName]
+	if !ok {
+		t.Fatal("expected mock wallet executor to be registered")
+	}
+	if mockWallet.GetName() != mockwallet.ExecutorName {
+		t.Errorf("GetName() = %q, want %q", mockWallet.GetName(), mockwallet.ExecutorName)
 	}
 
 	clearInputs, ok := registered[ExecutorNameEsignetClearInputs]

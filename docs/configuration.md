@@ -224,6 +224,40 @@ application logger). Any other value fails startup.
 | `MOSIP_ESIGNET_MOCK_SEND_OTP_URL` | `<base>/v1/mock-identity-system/send-otp` |
 | `MOSIP_ESIGNET_MOCK_AUTHENTICATOR_SIGNING_KEYS_URL` | `<base>/v1/mock-identity-system/keys.json` |
 
+The mock provider also switches on the **mock wallet** (a stand-in for OpenID4VP wallet login,
+reachable from the "Login with Wallet" option / `mosip:idp:acr:linked-wallet`). All of these are
+env-only; see `esignet-service/README.md` → "Mock wallet login" for how to use it.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MOSIP_ESIGNET_MOCK_WALLET_ENABLED` | `true` when the provider is `mock`, else `false` | Registers the `/mock-wallet/*` endpoints and lets `eSignetMockWalletExecutor` run. |
+| `MOSIP_ESIGNET_MOCK_WALLET_PUBLIC_URL` | `server.public_url` (falls back to `issuer`) | Base URL encoded in the QR code; must be reachable from the phone that scans it. |
+| `MOSIP_ESIGNET_MOCK_WALLET_NAME` | `Mock Wallet` | Wallet name shown on the login page and the mock wallet page. |
+| `MOSIP_ESIGNET_MOCK_WALLET_INDIVIDUAL_ID` | `8267411574` | Identity logged in when a mock request completes. |
+| `MOSIP_ESIGNET_MOCK_WALLET_CREDENTIAL_TYPE` | `otp` | Flow input the credential is handed over as; must match the `basic_wallet_auth` node's credential input. |
+| `MOSIP_ESIGNET_MOCK_WALLET_CREDENTIAL` | `111111` | Credential value (mock-identity-system's static OTP). |
+| `MOSIP_ESIGNET_MOCK_WALLET_AUTO_ADVANCE` | `true` | Walk PENDING → STARTED → RECEIVED → VERIFIED → outcome by itself, one step per `STEP_DELAY_SECS`, until a wallet-page event takes over. |
+| `MOSIP_ESIGNET_MOCK_WALLET_STEP_DELAY_SECS` | `10` | Seconds between automatic steps (also RECEIVED → VERIFIED → outcome after a manual "share"). |
+| `MOSIP_ESIGNET_MOCK_WALLET_EXPIRY_SECS` | `180` | How long an unscanned QR code stays valid; once the wallet has opened the request it no longer expires. |
+| `MOSIP_ESIGNET_MOCK_WALLET_OUTCOME` | `COMPLETED` | `COMPLETED` (reach `VERIFIED` and ask for the user code) or `FAILED`: end of the automatic QR timeline. |
+| `MOSIP_ESIGNET_MOCK_WALLET_PENDING_POLL_SECS` / `..._ACTIVE_POLL_SECS` | `5` / `2` | Poll interval advertised to oidc-ui while PENDING / once the wallet picked the request up. |
+| `MOSIP_ESIGNET_MOCK_WALLET_LOGO_URL` | _(none)_ | Logo URL oidc-ui draws in the middle of the QR code (`openid4vpWalletLogoUrl`). |
+| `MOSIP_ESIGNET_MOCK_WALLET_APP_DOWNLOAD_URL` | _(none)_ | Store link behind "Don't have …? Download now" under the QR code (`openid4vpAppDownloadUri`). |
+| `MOSIP_ESIGNET_MOCK_WALLET_UI_URL` | `MOSIP_ESIGNET_OIDC_UI_SCHEME://HOSTNAME:PORT` | oidc-ui base URL the mock wallet page links the phone to for the Code Page (`/user-code#response_code=…`). |
+| `MOSIP_ESIGNET_MOCK_WALLET_USER_CODE` | _(random per request)_ | Static user code for hands-off tests; upper-cased. |
+| `MOSIP_ESIGNET_MOCK_WALLET_USER_CODE_LENGTH` | `6` | Length of generated codes (clamped to 4–8). |
+| `MOSIP_ESIGNET_MOCK_WALLET_USER_CODE_MAX_ATTEMPTS` | `2` | Wrong codes before the request fails. The remaining count is published to oidc-ui as `openid4vpUserCodeAttemptsLeft` from the first render on. |
+| `MOSIP_ESIGNET_MOCK_WALLET_USER_CODE_EXPIRY_SECS` | `120` | Lifetime of the code once the request is `VERIFIED`; published to oidc-ui as `openid4vpUserCodeValiditySecs` (words the expired screen). |
+
+The mock also mounts `GET|POST /openid4vp/user-code?response_code=…` (JSON `{userCode, expiresAt,
+status, clientId, clientName}`; 404 unknown, 409 not yet shared, 410 expired/finished) as a stand-in for the real
+user-code exchange the Code Page calls.
+
+Each of these (except `ENABLED`, `PUBLIC_URL` and `UI_URL`) can also be set per flow node under
+`properties:` (`walletName`, `walletLogoUrl`, `appDownloadUri`, `individualId`, `credentialType`, `credential`,
+`autoAdvance`, `stepDelaySecs`, `expirySecs`, `outcome`, `pendingPollSecs`, `activePollSecs`,
+`userCode`, `userCodeLength`, `userCodeMaxAttempts`, `userCodeExpirySecs`).
+
 **`mosip`** (MOSIP IDA) — **required**: `MOSIP_IDA_CLIENT_SECRET`, `MOSIP_ESIGNET_MISP_KEY`,
 `MOSIP_API_INTERNAL_HOST`.
 

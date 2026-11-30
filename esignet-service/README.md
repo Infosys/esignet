@@ -278,6 +278,67 @@ On first start the entrypoint generates signing keys if absent. Data is baked in
 
 OAuth clients are created on demand (see [Postman](#postman) below) rather than pre-seeded.
 
+## Mock wallet login (OpenID4VP stand-in)
+
+With `MOSIP_ESIGNET_AUTHN_PROVIDER=mock` the login page offers **Login with Wallet** (ACR
+`mosip:idp:acr:linked-wallet`). It is driven by two executors in
+[`internal/engine/mockwallet/`](internal/engine/mockwallet/) that stand in for the OpenID4VP
+verifier (mosip/esignet#2798) so the QR-code and user-code UI (oidc-ui `QR_CODE` / `USER_CODE`
+components, mosip/esignet#2563) can be tested end to end before the real verifier exists:
+
+- `eSignetMockWalletExecutor` issues a fake presentation request, renders it as QR data and moves
+  it through `PENDING → STARTED → RECEIVED → VERIFIED` (or `FAILED`/`EXPIRED`) on every poll. Once
+  `VERIFIED` has been shown, the next poll completes the step and the flow asks for the user code.
+- `eSignetMockWalletUserCodeExecutor` checks the code typed on the desktop against the code the
+  phone was shown (2 wrong attempts fail the request, as does an expired code), then seeds the
+  configured identity (`MOSIP_ESIGNET_MOCK_WALLET_INDIVIDUAL_ID`, default `8267411574`, with
+  mock-identity-system's static OTP `111111`) so the regular `CredentialsAuthExecutor` node
+  (`basic_wallet_auth`) logs it in for real. Consent, tokens and userinfo then work as for any
+  other login.
+
+No wallet protocol runs and no credential is verified. The executors refuse to run and the
+endpoints are not mounted unless the provider is `mock` or `MOSIP_ESIGNET_MOCK_WALLET_ENABLED=true`.
+Never enable it in a real deployment.
+
+**Prerequisites:** the OAuth client's `authContextRefs` must include `mosip:idp:acr:linked-wallet`,
+and the `/authorize` request's `acr_values` must list it (when it is the only ACR requested the
+chooser is skipped and the QR page opens directly).
+
+**Hands-off test (desktop only).** Set `MOSIP_ESIGNET_MOCK_WALLET_USER_CODE=ABC123` (any 4–8
+characters) so you know the code, start the service, open the login page and pick *Login with
+Wallet*. The QR code appears and the request walks through its lifecycle by itself, one step every
+`MOSIP_ESIGNET_MOCK_WALLET_STEP_DELAY_SECS` (10 s): watch the QR fade, the messages and the status
+tracker change, then the "credential verified" screen, then the code prompt. Type the code and the
+flow continues to consent. Without a static code the generated one is in the service log
+(`mock wallet request verified; awaiting user code`). `MOSIP_ESIGNET_MOCK_WALLET_OUTCOME=FAILED`
+shows the error screen, a short `MOSIP_ESIGNET_MOCK_WALLET_EXPIRY_SECS` the expiry screen, and
+toggling the browser offline (DevTools → Network) the no-connection screen.
+
+**Phone test.** Set `MOSIP_ESIGNET_MOCK_WALLET_PUBLIC_URL` to a base URL the phone can reach (for
+example `http://192.168.1.20:8088`) and `MOSIP_ESIGNET_MOCK_WALLET_UI_URL` to the oidc-ui address
+the phone can reach, then scan the QR code with the phone camera: it opens the mock wallet page
+(`/mock-wallet/{id}`) with *Open request*, *Share credential* and *Reject* buttons. The first press
+switches the request to manual mode (the automatic timeline stops). After *Share credential* the
+page shows the user code and an *Open the code page* link — the oidc-ui **Code Page**
+(`/user-code#response_code=…`), which is where a real wallet would send the phone — while the
+desktop finishes verification (`RECEIVED → VERIFIED`) and asks for the code. Set
+`MOSIP_ESIGNET_MOCK_WALLET_AUTO_ADVANCE=false` if the request should wait for the phone from the start.
+
+**Scripted test.** The same transitions are available as JSON:
+
+```bash
+curl -s http://localhost:8088/mock-wallet/<id>/status
+curl -s -X POST -H 'Accept: application/json' http://localhost:8088/mock-wallet/<id>/share
+# events: open | share | reject | verify | expire
+# once shared, the status JSON carries responseCode and codePageUrl; the Code Page calls:
+curl -s "http://localhost:8088/openid4vp/user-code?response_code=<responseCode>"
+```
+
+The `<id>` is the last path segment of the `openid4vpWalletUri` in the flow response (also encoded in
+the QR code). All settings are listed in [`docs/configuration.md`](../docs/configuration.md) §7; most
+can also be set per node under `properties:` of `mock_wallet_verify` / `mock_wallet_user_code` in
+`data/flows/flow-esignet.yaml`.
+
 ## Postman
 
 The collection lives in [`postman-collection/`](../postman-collection/README.md), a sibling of this directory.

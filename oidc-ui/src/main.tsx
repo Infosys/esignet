@@ -9,6 +9,8 @@ import {
   BackButtonRenderer,
   CaptchaRenderer,
   SelectComponentRenderer,
+  QrCodeRenderer,
+  UserCodeRenderer,
 } from "./components";
 import { LOGIN } from "./constants/routes";
 import { returnToRelyingParty } from "./utils/session-recovery";
@@ -55,6 +57,8 @@ const customRenderers: Extensions = {
       BACK_BUTTON: BackButtonRenderer,
       CAPTCHA_BOX: CaptchaRenderer,
       SELECT_LOGIN_ID: SelectComponentRenderer,
+      QR_CODE: QrCodeRenderer,
+      USER_CODE: UserCodeRenderer,
     },
   },
 };

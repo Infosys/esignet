@@ -395,6 +395,8 @@ func applyDefaults(cfg *AppConfig) {
 		"mosip:idp:acr:biometrics":     {},
 		"mosip:idp:acr:knowledge":      {},
 		"mosip:idp:acr:password":       {},
+		// Wallet login (OpenID4VP); mapped to the acr_wallet option in flow-esignet.yaml.
+		"mosip:idp:acr:linked-wallet": {},
 	}
 	cfg.OAuth.AuthClass.Amrs = []string{}
 	cfg.OAuth.AllowWildcardRedirectURI = true

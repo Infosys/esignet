@@ -335,6 +335,11 @@ nodes:
               label: "{{t(button:login_kbi)}}"
               classes: left-align-button
               startIcon: "/images/kbi_icon.svg"
+            - <<: *trigger_button
+              id: acr_wallet
+              label: "{{t(button:login_wallet)}}"
+              classes: left-align-button
+              startIcon: "/images/inji_icon.png"
     prompts:
       - action:
           ref: acr_otp
@@ -348,12 +353,16 @@ nodes:
       - action:
           ref: acr_kbi
           nextNode: prompt_kbi_details
+      - action:
+          ref: acr_wallet
+          nextNode: prompt_wallet_qr
     properties:
       authMethodMapping:
         "mosip:idp:acr:generated-code": acr_otp
         "mosip:idp:acr:password": acr_password
         "mosip:idp:acr:biometrics": acr_bio
         "mosip:idp:acr:knowledge": acr_kbi
+        "mosip:idp:acr:linked-wallet": acr_wallet
 
   - id: prompt_uin_otp
     type: PROMPT
@@ -975,6 +984,142 @@ nodes:
           required: true
     onSuccess: authorization_check
     onIncomplete: prompt_kbi_details
+
+  # ── Wallet login (OpenID4VP) ──────────────────────────────────────────────────
+  # Flow: acr_wallet → prompt_wallet_qr (QR_CODE component; it submits its own action once on
+  # mount to create the request, then polls with it) → mock_wallet_verify (PENDING → STARTED →
+  # RECEIVED → VERIFIED; "user input required" re-renders the QR prompt with the new status)
+  # → prompt_user_code (USER_CODE component + submit) → mock_wallet_user_code (checks the code
+  # shown on the phone, then seeds `username` + `otp`) → basic_wallet_auth (logs the configured
+  # identity in through the regular authn provider) → authorization_check.
+  #
+  # The two mock executors stand in for the OpenID4VP verifier (mosip/esignet#2798) until it
+  # exists and only run with MOSIP_ESIGNET_AUTHN_PROVIDER=mock (or
+  # MOSIP_ESIGNET_MOCK_WALLET_ENABLED=true); see esignet-service/README.md "Mock wallet login".
+  # Swap the executor names for the real ones once they land; the prompts and the oidc-ui
+  # components stay as they are.
+  - id: mock_wallet_verify
+    type: TASK_EXECUTION
+    executor:
+      name: eSignetMockWalletExecutor
+    properties:
+      walletName: "Inji Wallet"
+      # drawn in the middle of the QR code by oidc-ui (openid4vpWalletLogoUrl)
+      walletLogoUrl: "/images/inji_icon.png"
+      # "Don't have Mock Wallet? Download now" link under the QR code (openid4vpAppDownloadUri)
+      appDownloadUri: "https://play.google.com/store/apps/details?id=io.mosip.residentapp"
+    onSuccess: prompt_user_code
+    onIncomplete: prompt_wallet_qr
+
+  - id: prompt_wallet_qr
+    type: PROMPT
+    meta:
+      components:
+        - *heading_details
+        - id: block_wallet
+          type: BLOCK
+          components:
+            # "Login with <wallet>", centred; the wallet name comes from the executor's
+            # additionalData (openid4vpWalletName) once it has answered (see oidc-ui README).
+            - <<: *page_title
+              label: "{{t(wallet:title)}}"
+              align: center
+              labelParams:
+                walletName:
+                  source: openid4vpWalletName
+                  default: "{{t(wallet:default_name)}}"
+            # Rendered by oidc-ui's QR_CODE renderer from additionalData[source]; the renderer
+            # polls by submitting this component's id as the action (see prompts below).
+            - id: wallet_qr
+              ref: wallet_qr
+              type: QR_CODE
+              category: MISCELLANEOUS
+              resourceType: ELEMENT
+              source: openid4vpWalletUri
+              size: 200
+    prompts:
+      - action:
+          ref: wallet_qr
+          nextNode: mock_wallet_verify
+      - action:
+          ref: BACK_BUTTON
+          nextNode: prompt_acr
+
+  # Desktop user-code entry (eSignet UXD Desktop 13–18): the USER_CODE component keeps the
+  # typed value in the form under `user_code`; the regular submit button sends it. The
+  # component's options (length 4|6|8, showDivider, inputMode numeric|alphanumeric, disabled,
+  # value, showExpiry) all have defaults, so only the ones that differ need to be set.
+  - id: prompt_user_code
+    type: PROMPT
+    meta:
+      components:
+        - *heading_details
+        - id: block_user_code
+          type: BLOCK
+          components:
+            # "Login with <wallet>", centred; the wallet name comes from the executor's
+            # additionalData (openid4vpWalletName) once it has answered (see oidc-ui README).
+            - <<: *page_title
+              label: "{{t(wallet:title)}}"
+              align: center
+              labelParams:
+                walletName:
+                  source: openid4vpWalletName
+                  default: "{{t(wallet:default_name)}}"
+            - id: user_code_input
+              ref: user_code
+              type: USER_CODE
+              category: FIELD
+              resourceType: ELEMENT
+              required: true
+              length: 6
+              inputMode: alphanumeric
+              showDivider: true
+              showExpiry: true
+            - <<: *submit_button
+              id: submit_user_code
+              label: "{{t(button:verify)}}"
+    prompts:
+      - inputs:
+          - ref: user_code_input
+            identifier: user_code
+            type: CUSTOM
+            required: true
+        action:
+          ref: submit_user_code
+          nextNode: mock_wallet_user_code
+      - action:
+          ref: BACK_BUTTON
+          nextNode: prompt_acr
+
+  - id: mock_wallet_user_code
+    type: TASK_EXECUTION
+    executor:
+      name: eSignetMockWalletUserCodeExecutor
+      inputs:
+        - ref: user_code_input
+          identifier: user_code
+          type: TEXT_INPUT
+          required: true
+    onSuccess: consent_check
+    onIncomplete: prompt_user_code
+
+  # Logs in the identity the mock wallet seeded into UserInputs (username + otp). If the
+  # mock wallet is configured with another credential type (MOSIP_ESIGNET_MOCK_WALLET_CREDENTIAL_TYPE),
+  # change the second input to match (e.g. identifier: password, type: PASSWORD_INPUT).
+  - id: basic_wallet_auth
+    type: TASK_EXECUTION
+    executor:
+      name: CredentialsAuthExecutor
+      inputs:
+        - identifier: username
+          type: TEXT_INPUT
+          required: true
+        - identifier: otp
+          type: OTP_INPUT
+          required: true
+    onSuccess: authorization_check
+    onIncomplete: prompt_wallet_qr
 
   - id: authorization_check
     type: TASK_EXECUTION
